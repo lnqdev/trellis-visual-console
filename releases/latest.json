@@ -1,19 +1,19 @@
 {
-  "version": "1.0.3",
-  "notes": "## 更新内容\n\n- 新增文档大纲与章节高亮\n- 任务信息展示优先级、类型及创建/完成时间\n- 新增快捷复制任务名\n- 固定桌面外壳，右侧内容区独立滚动并压缩顶部留白\n- 修复折叠侧边栏后展开入口多占一行\n- 修复筛选态任务树子节点无法逐级收起\n\n## 内测安装提示\n\nmacOS 首次打开如被 Gatekeeper 拦截，请在“系统设置 > 隐私与安全性”中确认打开；Windows 未签名内测包可能显示 SmartScreen 提示。本版本不包含 Apple Developer ID、公证或 Windows 商业代码签名。",
-  "pub_date": "2026-11-27T10:17:49.000Z",
+  "version": "1.0.4",
+  "notes": "## 更新内容\n\n- 项目详情新增 Worktree 标签栏，可在同一仓库的多个工作树之间切换\n- 标签显示分支名，游离 HEAD 时显示提交短哈希\n\n## 内测安装提示\n\nmacOS 首次打开如被 Gatekeeper 拦截，请在“系统设置 > 隐私与安全性”中确认打开；Windows 未签名内测包可能显示 SmartScreen 提示。本版本不包含 Apple Developer ID、公证或 Windows 商业代码签名。",
+  "pub_date": "2026-12-04T08:02:03.000Z",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTEQxdjdqZURTRUxWaHFFRjZEZzI5dm1wbkVyMHRocEc5Nkovd1B0S29XZVN6d0cvS0NmdDIwTldTYkxXdFZhejJpd0x6YnZTMlY2SWlwa2EvemVuYmx2NmVHSkdBcVE4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1Nzc0Mjc0CWZpbGU6VHJlbGxpcyBWaXN1YWwgQ29uc29sZS5hcHAudGFyLmd6CjN1ckgzdWdIVGgrME90KzhLQUVNQWMzQUQrWGtvZDZ5QXRDS3pIeDl6b2lmL0w2YndOTlA2SDNha254WkJlRG9mamI0bXdkMXVaV0IxaS90c0M3OEF3PT0K",
-      "url": "https://gitee.com/wanglinqiao/trellis-visual-console/releases/download/v1.0.3/Trellis.Visual.Console_1.0.3_aarch64.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTEQxdjdqZURTRUdkczhEWU1jYzVBenRRWHRnYXFwZWZOZ2VXdS9nQWJFdEVzaCs4T1hMZURDRG5FdEthZmI3SzQ1cHVvenI4U0hoNnBYZExNRDJoR3cyWTAyZlJkbVE4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MzcwMjE1CWZpbGU6VHJlbGxpcyBWaXN1YWwgQ29uc29sZS5hcHAudGFyLmd6CmpBWVFBU1Q4UU1aZVdQQ21aSGNKVFdXa0o2RDVOeWU3cEMzOVlUL1RuQVZRSnZOU1ZwZVVpWWs2VEw0QXZOSnc5cmROblpGajcyQktyL2JJUEpWUEJ3PT0K",
+      "url": "https://gitee.com/wanglinqiao/trellis-visual-console/releases/download/v1.0.4/Trellis.Visual.Console_1.0.4_aarch64.app.tar.gz"
     },
     "darwin-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTEQxdjdqZURTRUJtbUpxTmZzRkNFQ2hrZmpHTmdlQ2I0ZGpDcUZrcWFJcFJoRE9xMDR0YnptM0RneEJsRFZnTFlQVWJqdWp0VFlJcDI3QmVWbzJwRGZMQ24rMVVHalF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1Nzc0NDExCWZpbGU6VHJlbGxpcyBWaXN1YWwgQ29uc29sZS5hcHAudGFyLmd6CmR6ME9CVWlUdndCRitWektZS0h6NWhYS2k4dURJb2RkU3VSYVQrdXVpYW02RHFuRmFuWENQYVVGdlV1UnZxWXY5cXYwZWs5cE9EVTFXMnlFUnl1bUF3PT0K",
-      "url": "https://gitee.com/wanglinqiao/trellis-visual-console/releases/download/v1.0.3/Trellis.Visual.Console_1.0.3_x64.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTEQxdjdqZURTRUZzZE5QdDB2am94L3VrVm5LNHhZNEtiNW5xUW9HQjk3OGRMMnJGM2RaUGxWWlVLSEw2RGNmbmRab1VBK1ZQN2llTlc2d2RQOU15NWY1NFN2L2JtdlFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MzcwNDcxCWZpbGU6VHJlbGxpcyBWaXN1YWwgQ29uc29sZS5hcHAudGFyLmd6CnNBM0NhbEpkYWZmQmtDb1JCMkVGblJoYkUwNXFnSlJmMzFRbHBKdEd5cVJXb1p5T05MVUZDY0VZeVBFaUVhaGNadjlTcStSWENEQlV6MENyVE9ac0NBPT0K",
+      "url": "https://gitee.com/wanglinqiao/trellis-visual-console/releases/download/v1.0.4/Trellis.Visual.Console_1.0.4_x64.app.tar.gz"
     },
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTEQxdjdqZURTRUhmQ1M1bXUweC9XdHdvU2p2WlpyM3k2U3RqRm5RYjBVUVpnNW5SeHpsekRocmpveDdUa2lmbWFVK2QwOEFEaXdqQWF6VURJRDhrczhlK1YyME9NM1FvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1Nzc0MDgwCWZpbGU6VHJlbGxpcyBWaXN1YWwgQ29uc29sZV8xLjAuM194NjQtc2V0dXAuZXhlCjdQNFE1cXhmRzJkQXZDS05sbmQ3RU8yMndjd2ovR3hRVm1Qd25xMFBJekxQQ3J6UklUT2E5ZGliN3RoaUdVTXEwM1RSOHFONXBJekY5VzZjUmJWNkR3PT0K",
-      "url": "https://gitee.com/wanglinqiao/trellis-visual-console/releases/download/v1.0.3/Trellis.Visual.Console_1.0.3_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTEQxdjdqZURTRU83bUdKQjNCbkh3NWdkQ0pvTVl5ejdYdFk3NlEya2xTUHZkcVdwWEJ6MHRlZjVWbnJQZ3ZsbjkxaVFIdWdhMHhMS3pHNUpVVGdmNHF6QWdqYWtOMlFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MzY5OTc5CWZpbGU6VHJlbGxpcyBWaXN1YWwgQ29uc29sZV8xLjAuNF94NjQtc2V0dXAuZXhlCkF0bFZYdlpwZXVCNlN5YXQrM3o5Uzd2VzRrQ0ZGbFh6UTcwcEFjbU5HTzVaTGpKcURNWjBvZkFHajlLTWZqeUVkUlVWWkhJWlhheEVoYUNCRkJsZUFRPT0K",
+      "url": "https://gitee.com/wanglinqiao/trellis-visual-console/releases/download/v1.0.4/Trellis.Visual.Console_1.0.4_x64-setup.exe"
     }
   }
 }
