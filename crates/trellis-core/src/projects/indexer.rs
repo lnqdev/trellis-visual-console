@@ -324,7 +324,8 @@ fn parse_task_directory(
     let priority = read_task_priority(&task_record, diagnostics, &task_source_path);
     let dev_type = read_task_string(&task_record, "dev_type", diagnostics, &task_source_path);
     let created_at = read_task_string(&task_record, "createdAt", diagnostics, &task_source_path);
-    let completed_at = read_task_string(&task_record, "completedAt", diagnostics, &task_source_path);
+    let completed_at =
+        read_task_string(&task_record, "completedAt", diagnostics, &task_source_path);
     let assignee = read_task_string(&task_record, "assignee", diagnostics, &task_source_path);
     let package_name = read_task_string(&task_record, "package", diagnostics, &task_source_path);
     let parent_name = read_task_string(&task_record, "parent", diagnostics, &task_source_path);
