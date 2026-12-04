@@ -23,6 +23,7 @@ import {
   clearApplicationDataAndExit,
   openLogDirectory,
   openProjectPath,
+  openProjectWorktree,
   refreshProject,
   registerProjects,
   removeProject,
@@ -76,6 +77,7 @@ export function useProjectConsole() {
     ? initialSelection.taskCenter
     : DEFAULT_TASK_CENTER_SELECTION;
   const selectedProjectIdRef = useRef<string | null>(initialProjectSelection.projectId);
+  const detailPathRef = useRef<string | null>(null);
   const detailRequestGenerationRef = useRef(0);
   const skipNextDetailLoadRef = useRef<string | null>(null);
   const pendingEventProjectIdsRef = useRef(new Set<string>());
@@ -114,6 +116,7 @@ export function useProjectConsole() {
   const [notice, setNotice] = useState<ConsoleNotice | null>(null);
   const [discoveryOpen, setDiscoveryOpen] = useState(false);
   const [taskCenterRefreshGeneration, setTaskCenterRefreshGeneration] = useState(0);
+  const [worktreeListGeneration, setWorktreeListGeneration] = useState(0);
   const taskCenter = useTaskCenter({
     active: mode === "tasks",
     initialSelection: initialTaskCenterSelection,
@@ -125,6 +128,7 @@ export function useProjectConsole() {
     (projectId: string | null, resetNavigation: boolean) => {
       if (selectedProjectIdRef.current !== projectId) {
         selectedProjectIdRef.current = projectId;
+        detailPathRef.current = null;
         detailRequestGenerationRef.current += 1;
         setSelectedProjectId(projectId);
         setDetail(createAsyncState<ProjectDetailResponse>(null));
@@ -155,6 +159,16 @@ export function useProjectConsole() {
         return false;
       }
 
+      const nextPath = response.project.path;
+      if (detailPathRef.current !== null && detailPathRef.current !== nextPath) {
+        // 后台事件也会提交同项目的新工作树，路径变化时同步清理旧正文。
+        setSpecDocument(createAsyncState<ProjectDocumentResponse>(null));
+        setTaskDetail(createAsyncState<TaskDetailResponse>(null));
+        setTaskDocument(createAsyncState<ProjectDocumentResponse>(null));
+        setPendingDocumentAnchor(null);
+        setSuppressTaskAutoSelect(false);
+      }
+      detailPathRef.current = nextPath;
       setDetail({ data: response, loading: false, error: null });
       if (!response.contentReadable) {
         setSelectedSpecPath(null);
@@ -237,7 +251,9 @@ export function useProjectConsole() {
       setSpecDocument({ data: null, loading: true, error: null });
       try {
         const response = await fetchSpecDocument(projectId, sourcePath, signal);
-        setSpecDocument({ data: response, loading: false, error: null });
+        if (!signal?.aborted) {
+          setSpecDocument({ data: response, loading: false, error: null });
+        }
       } catch (error) {
         if (!isAbortError(error)) {
           setSpecDocument((current) => ({
@@ -257,6 +273,9 @@ export function useProjectConsole() {
       setTaskDetail({ data: null, loading: true, error: null });
       try {
         const response = await fetchTaskDetail(projectId, sourcePath, signal);
+        if (signal?.aborted) {
+          return;
+        }
         setTaskDetail({ data: response, loading: false, error: null });
         setSelectedTaskDocumentPath((current) => {
           if (current !== null && response.documents.some((item) => item.relativePath === current)) {
@@ -289,7 +308,9 @@ export function useProjectConsole() {
           documentPath,
           signal,
         );
-        setTaskDocument({ data: response, loading: false, error: null });
+        if (!signal?.aborted) {
+          setTaskDocument({ data: response, loading: false, error: null });
+        }
       } catch (error) {
         if (!isAbortError(error)) {
           setTaskDocument((current) => ({
@@ -474,6 +495,27 @@ export function useProjectConsole() {
     setDiscoveryOpen(false);
   }, [applyProjectSelection]);
 
+  /** 保持项目和页面选择，原地换用新工作树的快照与正文。 */
+  const switchWorktree = useCallback(async (worktreeId: string) => {
+    const projectId = selectedProjectIdRef.current;
+    if (projectId === null) {
+      return;
+    }
+    await runAction(`worktree:${worktreeId}`, async () => {
+      try {
+        const response = await openProjectWorktree(projectId, worktreeId);
+        if (selectedProjectIdRef.current === projectId) {
+          const generation = ++detailRequestGenerationRef.current;
+          commitProjectDetail(projectId, generation, response);
+        }
+        await loadProjects(true);
+        setTaskCenterRefreshGeneration((current) => current + 1);
+      } finally {
+        setWorktreeListGeneration((current) => current + 1);
+      }
+    });
+  }, [commitProjectDetail, loadProjects]);
+
   /** 打开全局跨项目任务中心。 */
   const openTaskCenter = useCallback(() => {
     setMode("tasks");
@@ -583,6 +625,7 @@ export function useProjectConsole() {
     const projectId = selectedProjectId;
     await runAction(`refresh:${projectId}`, async () => {
       const response = await refreshProject(projectId);
+      setWorktreeListGeneration((current) => current + 1);
       if (selectedProjectIdRef.current === projectId) {
         const generation = detailRequestGenerationRef.current + 1;
         detailRequestGenerationRef.current = generation;
@@ -829,6 +872,7 @@ export function useProjectConsole() {
     mode,
     taskCenter,
     selectedProjectId,
+    worktreeListGeneration,
     view,
     selectedSpecPath,
     selectedTaskSourcePath,
@@ -842,6 +886,7 @@ export function useProjectConsole() {
     notice,
     discoveryOpen,
     selectProject,
+    switchWorktree,
     openTaskCenter,
     openTaskCenterItem,
     openProjectDiagnostics,

@@ -9,7 +9,8 @@ use crate::contracts::{
     ProjectEventResource, ProjectInvalidationScope, ProjectRealtimeEventType, ProjectRuntimeStatus,
     ProjectRuntimeWatchMode,
 };
-use crate::storage::{ProjectDisplayState, RegisteredProject};
+use crate::projects::ProjectValidator;
+use crate::storage::ProjectDisplayState;
 
 use super::event::{EventSink, ProjectEventPublisher, ProjectRealtimeEventInput};
 use super::watcher::{
@@ -40,9 +41,12 @@ pub enum ProjectRealtimeError {
     WatcherUnavailable,
     #[error("项目数据操作失败")]
     CatalogUnavailable,
+    #[error("目标工作树不可用")]
+    WorktreeUnavailable,
 }
 
 struct ActiveProjectRuntime {
+    token: Arc<()>,
     project_root: PathBuf,
     watcher: Box<dyn ProjectFileWatcher>,
     watch_mode: ProjectRuntimeWatchMode,
@@ -58,10 +62,12 @@ struct RealtimeState {
 enum RealtimeMessage {
     Paths {
         project_id: String,
+        token: Arc<()>,
         paths: Vec<PathBuf>,
     },
     WatcherFailed {
         project_id: String,
+        token: Arc<()>,
     },
     Shutdown,
 }
@@ -182,7 +188,7 @@ impl ProjectRealtimeManager {
         let project = refresh_result
             .project
             .ok_or(ProjectRealtimeError::CatalogUnavailable)?;
-        let runtime = self.start_runtime(&project, project_id)?;
+        let runtime = self.start_runtime(Path::new(&project.path), project_id)?;
         self.insert_runtime(project_id, runtime)?;
 
         if self
@@ -265,6 +271,62 @@ impl ProjectRealtimeManager {
         Ok(result)
     }
 
+    /// 原地切换项目详情与现有焦点监听。目标准备失败时保留正在使用的工作树。
+    pub fn switch_worktree(
+        &self,
+        project_id: &str,
+        path: &Path,
+    ) -> Result<(), ProjectRealtimeError> {
+        let project_lock = self.project_lock(project_id)?;
+        let _guard = project_lock
+            .lock()
+            .map_err(|_| ProjectRealtimeError::StateUnavailable)?;
+        let project = self
+            .catalog
+            .registered_project(project_id)
+            .map_err(|_| ProjectRealtimeError::CatalogUnavailable)?
+            .ok_or(ProjectRealtimeError::ProjectNotFound)?;
+        let registered_path = PathBuf::from(&project.path);
+        let worktree = ProjectValidator::new()
+            .validate(path)
+            .project
+            .ok_or(ProjectRealtimeError::WorktreeUnavailable)?;
+        let replacement = if project.state == ProjectDisplayState::Focus {
+            Some(self.start_runtime(&worktree.project_root, project_id)?)
+        } else {
+            None
+        };
+        // 监听先就绪再读取快照，覆盖准备期间发生的文件变化。
+        let data = self.catalog.index_worktree(project, &worktree);
+
+        // 与 watcher 回调共用运行时锁，让目标快照和监听令牌同时生效。
+        let previous = {
+            let mut state = self.lock_state()?;
+            if state.closing {
+                return Err(ProjectRealtimeError::Closing);
+            }
+            if path == registered_path {
+                self.catalog.return_to_registered_worktree(data)
+            } else {
+                self.catalog.set_worktree(data)
+            }
+            .map_err(|_| ProjectRealtimeError::CatalogUnavailable)?;
+            match replacement {
+                Some(runtime) => state.runtimes.insert(project_id.to_owned(), runtime),
+                None => state.runtimes.remove(project_id),
+            }
+        };
+        let mode = self.get_runtime_status(project_id).watch_mode;
+        self.publish_reindexed(project_id, mode, ProjectInvalidationScope::All);
+        if let Some(mut previous) = previous {
+            previous
+                .watcher
+                .close()
+                .map_err(|_| ProjectRealtimeError::WatcherUnavailable)?;
+        }
+        Ok(())
+    }
+
     /// 返回单个项目当前的进程内监听状态。
     #[must_use]
     pub fn get_runtime_status(&self, project_id: &str) -> ProjectRuntimeStatus {
@@ -330,38 +392,44 @@ impl ProjectRealtimeManager {
 
     fn start_runtime(
         &self,
-        project: &RegisteredProject,
+        project_root: &Path,
         project_id: &str,
     ) -> Result<ActiveProjectRuntime, ProjectRealtimeError> {
-        match self.start_watcher(project, project_id, ProjectRuntimeWatchMode::Native) {
+        match self.start_watcher(project_root, project_id, ProjectRuntimeWatchMode::Native) {
             Ok(runtime) => Ok(runtime),
-            Err(_) => self.start_watcher(project, project_id, ProjectRuntimeWatchMode::Polling),
+            Err(_) => {
+                self.start_watcher(project_root, project_id, ProjectRuntimeWatchMode::Polling)
+            }
         }
     }
 
     fn start_watcher(
         &self,
-        project: &RegisteredProject,
+        project_root: &Path,
         project_id: &str,
         watch_mode: ProjectRuntimeWatchMode,
     ) -> Result<ActiveProjectRuntime, ProjectRealtimeError> {
         let sender = self.sender.clone();
         let callback_project_id = project_id.to_owned();
+        let token = Arc::new(());
+        let callback_token = Arc::clone(&token);
         let callback = Arc::new(move |event| match event {
             ProjectWatcherEvent::Paths(paths) => {
                 let _ = sender.send(RealtimeMessage::Paths {
                     project_id: callback_project_id.clone(),
+                    token: Arc::clone(&callback_token),
                     paths,
                 });
             }
             ProjectWatcherEvent::Failed => {
                 let _ = sender.send(RealtimeMessage::WatcherFailed {
                     project_id: callback_project_id.clone(),
+                    token: Arc::clone(&callback_token),
                 });
             }
         });
         let mut watcher = self.watcher_factory.create(ProjectFileWatcherOptions {
-            project_root: PathBuf::from(&project.path),
+            project_root: project_root.to_owned(),
             mode: watch_mode,
             polling_interval: self.polling_interval,
             callback,
@@ -370,7 +438,8 @@ impl ProjectRealtimeManager {
             .start()
             .map_err(|_| ProjectRealtimeError::WatcherUnavailable)?;
         Ok(ActiveProjectRuntime {
-            project_root: PathBuf::from(&project.path),
+            token,
+            project_root: project_root.to_owned(),
             watcher,
             watch_mode,
             pending_paths: HashSet::new(),
@@ -380,8 +449,14 @@ impl ProjectRealtimeManager {
     fn queue_paths(
         &self,
         project_id: &str,
+        token: &Arc<()>,
         paths: Vec<PathBuf>,
     ) -> Result<bool, ProjectRealtimeError> {
+        // 目标 watcher 启动后可能立即回调，等待切换提交再判断令牌。
+        let project_lock = self.project_lock(project_id)?;
+        let _guard = project_lock
+            .lock()
+            .map_err(|_| ProjectRealtimeError::StateUnavailable)?;
         let mut state = self.lock_state()?;
         if state.closing {
             return Ok(false);
@@ -389,6 +464,9 @@ impl ProjectRealtimeManager {
         let Some(runtime) = state.runtimes.get_mut(project_id) else {
             return Ok(false);
         };
+        if !Arc::ptr_eq(&runtime.token, token) {
+            return Ok(false);
+        }
         let normalized_paths = paths
             .into_iter()
             .filter_map(|path| normalize_watched_path(&runtime.project_root, &path));
@@ -465,15 +543,25 @@ impl ProjectRealtimeManager {
         Ok(())
     }
 
-    fn handle_watcher_failure(&self, project_id: &str) -> Result<(), ProjectRealtimeError> {
+    fn handle_watcher_failure(
+        &self,
+        project_id: &str,
+        token: &Arc<()>,
+    ) -> Result<(), ProjectRealtimeError> {
         let project_lock = self.project_lock(project_id)?;
         let _guard = project_lock
             .lock()
             .map_err(|_| ProjectRealtimeError::StateUnavailable)?;
-        let watch_mode = self.get_runtime_status(project_id).watch_mode;
-        if watch_mode == ProjectRuntimeWatchMode::Stopped {
+        // 相同项目 ID 会切换目录，旧 watcher 的失败消息不得影响新 watcher。
+        let status = self
+            .lock_state()?
+            .runtimes
+            .get(project_id)
+            .filter(|runtime| Arc::ptr_eq(&runtime.token, token))
+            .map(|runtime| runtime.watch_mode);
+        let Some(watch_mode) = status else {
             return Ok(());
-        }
+        };
         if watch_mode == ProjectRuntimeWatchMode::Polling {
             self.deactivate_project(project_id)?;
             self.publish_reindexed(
@@ -497,18 +585,21 @@ impl ProjectRealtimeManager {
             .project
             .ok_or(ProjectRealtimeError::ProjectNotFound)?;
         self.deactivate_project(project_id)?;
-        let runtime =
-            match self.start_watcher(&project, project_id, ProjectRuntimeWatchMode::Polling) {
-                Ok(runtime) => runtime,
-                Err(error) => {
-                    self.publish_reindexed(
-                        project_id,
-                        ProjectRuntimeWatchMode::Stopped,
-                        ProjectInvalidationScope::All,
-                    );
-                    return Err(error);
-                }
-            };
+        let runtime = match self.start_watcher(
+            Path::new(&project.path),
+            project_id,
+            ProjectRuntimeWatchMode::Polling,
+        ) {
+            Ok(runtime) => runtime,
+            Err(error) => {
+                self.publish_reindexed(
+                    project_id,
+                    ProjectRuntimeWatchMode::Stopped,
+                    ProjectInvalidationScope::All,
+                );
+                return Err(error);
+            }
+        };
         self.insert_runtime(project_id, runtime)?;
         self.publish_reindexed(
             project_id,
@@ -609,16 +700,22 @@ fn worker_loop(manager: Weak<ProjectRealtimeManager>, receiver: mpsc::Receiver<R
     loop {
         let timeout = next_timeout(&deadlines);
         match receiver.recv_timeout(timeout) {
-            Ok(RealtimeMessage::Paths { project_id, paths }) => {
+            Ok(RealtimeMessage::Paths {
+                project_id,
+                token,
+                paths,
+            }) => {
                 if let Some(manager) = manager.upgrade()
-                    && manager.queue_paths(&project_id, paths).unwrap_or(false)
+                    && manager
+                        .queue_paths(&project_id, &token, paths)
+                        .unwrap_or(false)
                 {
                     deadlines.insert(project_id, Instant::now() + manager.debounce);
                 }
             }
-            Ok(RealtimeMessage::WatcherFailed { project_id }) => {
+            Ok(RealtimeMessage::WatcherFailed { project_id, token }) => {
                 if let Some(manager) = manager.upgrade() {
-                    let _ = manager.handle_watcher_failure(&project_id);
+                    let _ = manager.handle_watcher_failure(&project_id, &token);
                 }
             }
             Ok(RealtimeMessage::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => break,

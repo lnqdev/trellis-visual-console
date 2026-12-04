@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
@@ -19,6 +20,9 @@ pub struct ProjectCatalogData {
     pub project: RegisteredProject,
     pub snapshot: Option<ProjectSnapshot>,
 }
+
+/// 工作树快照只在本次进程内替换项目详情，磁盘仍记录最初登记的目录。
+type ActiveWorktrees = HashMap<String, ProjectCatalogData>;
 
 /// 已登记项目刷新结果状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,7 +58,7 @@ pub struct ProjectCatalog {
     validator: ProjectValidator,
     scanner: ProjectScanner,
     indexer: TrellisIndexer,
-    operation_lock: Mutex<()>,
+    operation_lock: Mutex<ActiveWorktrees>,
     migration_rebuild_project_ids: Mutex<Vec<String>>,
 }
 
@@ -76,7 +80,7 @@ impl ProjectCatalog {
             validator: ProjectValidator::new(),
             scanner: ProjectScanner::new(),
             indexer: TrellisIndexer::new(),
-            operation_lock: Mutex::new(()),
+            operation_lock: Mutex::new(HashMap::new()),
             migration_rebuild_project_ids: Mutex::new(migration_rebuild_project_ids),
         })
     }
@@ -115,25 +119,33 @@ impl ProjectCatalog {
 
     /// 返回注册表项目与最后快照的只读配对，不访问源项目。
     pub fn list_project_data(&self) -> Result<Vec<ProjectCatalogData>, ProjectCatalogError> {
-        let _guard = self.lock_operations()?;
+        let worktrees = self.lock_operations()?;
         let initialization = self.storage.initialize()?;
         Ok(initialization
             .registry
             .projects
             .into_iter()
-            .map(|project| ProjectCatalogData {
-                snapshot: initialization.snapshots.snapshots.get(&project.id).cloned(),
-                project,
+            .map(|project| {
+                worktrees
+                    .get(&project.id)
+                    .cloned()
+                    .unwrap_or_else(|| ProjectCatalogData {
+                        snapshot: initialization.snapshots.snapshots.get(&project.id).cloned(),
+                        project,
+                    })
             })
             .collect())
     }
 
-    /// 返回单个已登记项目和最后快照，不访问源项目。
+    /// 返回单个已登记项目当前的详情和快照，不访问源项目。
     pub fn get_project_data(
         &self,
         project_id: &str,
     ) -> Result<Option<ProjectCatalogData>, ProjectCatalogError> {
-        let _guard = self.lock_operations()?;
+        let worktrees = self.lock_operations()?;
+        if let Some(data) = worktrees.get(project_id) {
+            return Ok(Some(data.clone()));
+        }
         let initialization = self.storage.initialize()?;
         Ok(initialization
             .registry
@@ -146,12 +158,67 @@ impl ProjectCatalog {
             }))
     }
 
+    /// 返回磁盘中的登记信息，供工作树发现和焦点设置使用。
+    pub fn registered_project(
+        &self,
+        project_id: &str,
+    ) -> Result<Option<RegisteredProject>, ProjectCatalogError> {
+        let _guard = self.lock_operations()?;
+        Ok(self
+            .storage
+            .initialize()?
+            .registry
+            .projects
+            .into_iter()
+            .find(|project| project.id == project_id))
+    }
+
+    /// 在目标路径准备完成后生成项目详情和快照。
+    pub fn index_worktree(
+        &self,
+        mut project: RegisteredProject,
+        validated: &ValidatedTrellisProject,
+    ) -> ProjectCatalogData {
+        let snapshot = self.index_project_version(&mut project, validated);
+        ProjectCatalogData {
+            project,
+            snapshot: Some(snapshot),
+        }
+    }
+
+    /// 以原项目 ID 安装内存中的工作树详情。
+    pub fn set_worktree(&self, data: ProjectCatalogData) -> Result<(), ProjectCatalogError> {
+        self.lock_operations()?
+            .insert(data.project.id.clone(), data);
+        Ok(())
+    }
+
+    /// 切回登记路径时恢复常规快照持久化，并清除临时覆盖。
+    pub fn return_to_registered_worktree(
+        &self,
+        data: ProjectCatalogData,
+    ) -> Result<(), ProjectCatalogError> {
+        let mut worktrees = self.lock_operations()?;
+        let initialization = self.storage.initialize()?;
+        self.save_project_refresh(
+            initialization.registry,
+            initialization.snapshots,
+            data.project.clone(),
+            data.snapshot.expect("切换前已构建快照"),
+        )?;
+        worktrees.remove(&data.project.id);
+        Ok(())
+    }
+
     /// 重新校验并索引一个已登记项目。
     pub fn refresh_project(
         &self,
         project_id: &str,
     ) -> Result<ProjectRefreshResult, ProjectCatalogError> {
-        let _guard = self.lock_operations()?;
+        let mut worktrees = self.lock_operations()?;
+        if let Some(data) = worktrees.get_mut(project_id) {
+            return Ok(self.refresh_worktree(data));
+        }
         self.refresh_project_locked(project_id)
     }
 
@@ -161,7 +228,7 @@ impl ProjectCatalog {
         project_id: &str,
         state: ProjectDisplayState,
     ) -> Result<Option<RegisteredProject>, ProjectCatalogError> {
-        let _guard = self.lock_operations()?;
+        let mut worktrees = self.lock_operations()?;
         let initialization = self.storage.initialize()?;
         let Some(existing_project) = initialization
             .registry
@@ -189,12 +256,16 @@ impl ProjectCatalog {
             version: initialization.registry.version,
             projects,
         })?;
+        if let Some(data) = worktrees.get_mut(project_id) {
+            data.project.state = state;
+            return Ok(Some(data.project.clone()));
+        }
         Ok(Some(updated_project))
     }
 
     /// 从应用注册表和摘要存储中移除一个已登记项目。
     pub fn remove_project(&self, project_id: &str) -> Result<bool, ProjectCatalogError> {
-        let _guard = self.lock_operations()?;
+        let mut worktrees = self.lock_operations()?;
         let initialization = self.storage.initialize()?;
         if !initialization
             .registry
@@ -218,6 +289,7 @@ impl ProjectCatalog {
             self.storage.registry().save(&initialization.registry)?;
             return Err(snapshot_error.into());
         }
+        worktrees.remove(project_id);
         self.lock_migration_rebuild_ids()?
             .retain(|pending_project_id| pending_project_id != project_id);
         Ok(true)
@@ -370,40 +442,14 @@ impl ProjectCatalog {
             });
         };
 
-        let snapshot = self.indexer.index(&validated_project);
         let mut refreshed_project = existing_project;
-        refreshed_project.path = validated_project
-            .project_root
-            .to_string_lossy()
-            .into_owned();
-        if refreshed_project.state == ProjectDisplayState::Unavailable {
-            refreshed_project.state = ProjectDisplayState::History;
-        }
-        refreshed_project.last_accessed_at = Some(snapshot.indexed_at.clone());
-        refreshed_project.last_indexed_at = Some(snapshot.indexed_at.clone());
-        refreshed_project.error = create_project_error(&snapshot.diagnostics, &snapshot.indexed_at);
-        let mut snapshots = initialization.snapshots.snapshots;
-        snapshots.insert(project_id.to_owned(), snapshot.clone());
-        let projects = initialization
-            .registry
-            .projects
-            .into_iter()
-            .map(|project| {
-                if project.id == project_id {
-                    refreshed_project.clone()
-                } else {
-                    project
-                }
-            })
-            .collect();
-        self.storage.snapshots().save(&ProjectSnapshotsFile {
-            version: initialization.snapshots.version,
-            snapshots,
-        })?;
-        self.storage.registry().save(&ProjectRegistryFile {
-            version: initialization.registry.version,
-            projects,
-        })?;
+        let snapshot = self.index_project_version(&mut refreshed_project, &validated_project);
+        self.save_project_refresh(
+            initialization.registry,
+            initialization.snapshots,
+            refreshed_project.clone(),
+            snapshot.clone(),
+        )?;
         Ok(ProjectRefreshResult {
             status: ProjectRefreshStatus::Refreshed,
             project: Some(refreshed_project),
@@ -412,7 +458,63 @@ impl ProjectCatalog {
         })
     }
 
-    fn lock_operations(&self) -> Result<MutexGuard<'_, ()>, ProjectCatalogError> {
+    /// 按快照优先的顺序保存登记目录的刷新结果。
+    fn save_project_refresh(
+        &self,
+        mut registry: ProjectRegistryFile,
+        mut snapshots: ProjectSnapshotsFile,
+        project: RegisteredProject,
+        snapshot: ProjectSnapshot,
+    ) -> Result<(), ProjectCatalogError> {
+        snapshots.snapshots.insert(project.id.clone(), snapshot);
+        if let Some(entry) = registry
+            .projects
+            .iter_mut()
+            .find(|entry| entry.id == project.id)
+        {
+            *entry = project;
+        }
+        self.storage.snapshots().save(&snapshots)?;
+        self.storage.registry().save(&registry)?;
+        Ok(())
+    }
+
+    /// 重建当前工作树，保留最后一次可用快照以便检查失效前的信息。
+    fn refresh_worktree(&self, data: &mut ProjectCatalogData) -> ProjectRefreshResult {
+        let validation = self.validator.validate(Path::new(&data.project.path));
+        let (status, diagnostics) = if let Some(validated) = validation.project {
+            let snapshot = self.index_project_version(&mut data.project, &validated);
+            let diagnostics = snapshot.diagnostics.clone();
+            data.snapshot = Some(snapshot);
+            (ProjectRefreshStatus::Refreshed, diagnostics)
+        } else {
+            let occurred_at = now_iso();
+            data.project.state = ProjectDisplayState::Unavailable;
+            data.project.last_accessed_at = Some(occurred_at.clone());
+            data.project.error = create_project_error(&validation.diagnostics, &occurred_at);
+            (ProjectRefreshStatus::Unavailable, validation.diagnostics)
+        };
+        ProjectRefreshResult {
+            status,
+            project: Some(data.project.clone()),
+            snapshot: data.snapshot.clone(),
+            diagnostics,
+        }
+    }
+
+    /// 索引检出目录，并将快照归到登记项目的固定 ID。
+    fn index_project_version(
+        &self,
+        project: &mut RegisteredProject,
+        validated: &ValidatedTrellisProject,
+    ) -> ProjectSnapshot {
+        let mut snapshot = self.indexer.index(validated);
+        snapshot.project_id.clone_from(&project.id);
+        apply_refreshed_snapshot(project, validated, &snapshot);
+        snapshot
+    }
+
+    fn lock_operations(&self) -> Result<MutexGuard<'_, ActiveWorktrees>, ProjectCatalogError> {
         self.operation_lock
             .lock()
             .map_err(|_| ProjectCatalogError::QueueUnavailable)
@@ -425,6 +527,21 @@ impl ProjectCatalog {
             .lock()
             .map_err(|_| ProjectCatalogError::QueueUnavailable)
     }
+}
+
+/// 将最新快照的目录、日期与诊断同步到项目元数据。
+fn apply_refreshed_snapshot(
+    project: &mut RegisteredProject,
+    validated: &ValidatedTrellisProject,
+    snapshot: &ProjectSnapshot,
+) {
+    project.path = validated.project_root.to_string_lossy().into_owned();
+    if project.state == ProjectDisplayState::Unavailable {
+        project.state = ProjectDisplayState::History;
+    }
+    project.last_accessed_at = Some(snapshot.indexed_at.clone());
+    project.last_indexed_at = Some(snapshot.indexed_at.clone());
+    project.error = create_project_error(&snapshot.diagnostics, &snapshot.indexed_at);
 }
 
 fn create_registered_project(

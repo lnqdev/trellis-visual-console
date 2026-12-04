@@ -143,6 +143,8 @@ pub fn run() {
             commands::list_projects,
             commands::list_tasks,
             commands::get_project,
+            commands::list_project_worktrees,
+            commands::open_project_worktree,
             commands::scan_projects,
             commands::register_projects,
             commands::remove_project,

@@ -14,6 +14,7 @@ import {
   ProjectRegisterResponseSchema,
   ProjectRemoveResponseSchema,
   ProjectScanResponseSchema,
+  ProjectWorktreesSchema,
   TaskCenterResponseSchema,
   TaskDetailResponseSchema,
   type DirectoryPickerResponse,
@@ -26,6 +27,7 @@ import {
   type ProjectRegisterResponse,
   type ProjectRemoveResponse,
   type ProjectScanResponse,
+  type ProjectWorktree,
   type TaskCenterResponse,
   type TaskDetailResponse,
   type UpdateCheckMode,
@@ -69,6 +71,16 @@ export function fetchTaskCenter(signal?: AbortSignal): Promise<TaskCenterRespons
 /** 读取单个项目详情。 */
 export function fetchProject(projectId: string, signal?: AbortSignal): Promise<ProjectDetailResponse> {
   return invokeCommand("get_project", { projectId }, ProjectDetailResponseSchema, signal);
+}
+
+/** 按需读取同一 Git 仓库的本地 Trellis 工作树。 */
+export function fetchProjectWorktrees(projectId: string, signal: AbortSignal): Promise<ProjectWorktree[]> {
+  return invokeCommand("list_project_worktrees", { projectId }, ProjectWorktreesSchema, signal);
+}
+
+/** 显式打开目标工作树并取得最新详情。 */
+export function openProjectWorktree(projectId: string, worktreeId: string): Promise<ProjectDetailResponse> {
+  return invokeCommand("open_project_worktree", { projectId, worktreeId }, ProjectDetailResponseSchema);
 }
 
 /** 扫描用户显式输入的本机根目录。 */

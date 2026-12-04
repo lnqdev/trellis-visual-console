@@ -197,6 +197,17 @@ export const ProjectDetailResponseSchema = z
   })
   .strict();
 
+/** 可切换的本地 Trellis 工作树。 */
+const ProjectWorktreeSchema = z.object({
+  id: NonEmptyStringSchema,
+  path: NonEmptyStringSchema,
+  branch: NonEmptyStringSchema.nullable(),
+  head: NonEmptyStringSchema,
+}).strict();
+
+export const ProjectWorktreesSchema = z.array(ProjectWorktreeSchema);
+export type ProjectWorktree = z.infer<typeof ProjectWorktreeSchema>;
+
 /** 快速扫描请求。 */
 export const ProjectScanRequestSchema = z
   .object({ rootPath: NonEmptyStringSchema })

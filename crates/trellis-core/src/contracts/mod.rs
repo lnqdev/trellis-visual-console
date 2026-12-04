@@ -194,6 +194,16 @@ pub struct ProjectDetailResponse {
     pub content_readable: bool,
 }
 
+/// 同一 Git 仓库中可浏览的 Trellis 工作树。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProjectWorktree {
+    pub id: String,
+    pub path: String,
+    pub branch: Option<String>,
+    pub head: String,
+}
+
 /// 快速扫描请求。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

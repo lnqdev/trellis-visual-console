@@ -7,6 +7,7 @@
 ```text
 list_projects             list_tasks
 get_project               scan_projects
+list_project_worktrees     open_project_worktree
 register_projects         remove_project
 set_project_focus
 refresh_project           read_spec_document
@@ -99,4 +100,53 @@ invoke("remove_project", { id: projectId });
 
 ```tsx
 removeProject(projectId); // 集中客户端负责 invoke 和严格 Schema 校验
+```
+
+## 场景：切换 Git Worktree
+
+### 1. 范围
+
+项目详情通过标签页切换同一 Git 仓库中已检出且具有有效 `.trellis` 结构的工作树。
+
+### 2. 签名
+
+```text
+list_project_worktrees({ projectId }) -> [{ id, path, branch, head }]
+open_project_worktree({ projectId, worktreeId }) -> ProjectDetailResponse
+```
+
+### 3. 合同
+
+- 从登记目录的显式 `.git` 入口运行 `git worktree list --porcelain -z`。过滤裸仓库、待清理项及校验失败的 Trellis 目录。游离 HEAD 的 `branch` 为 `null`。
+- 切换操作在后端重新发现并匹配 `worktreeId`。返回详情沿用 `projectId`，`project.path` 指向活动工作树。其他工作树的快照只在进程内保存，重启从登记目录恢复。
+- 焦点项目通过项目级锁替换快照和 watcher。回调按 watcher 自身的令牌过滤，避免旧 watcher 的消息作用于目标工作树。历史项目显式切换后可读正文，仍为零 watcher。
+- 文档读取、刷新、外部打开与事件重索引使用活动目录。前端保留当前视图及有效文档选择，并在路径变化时丢弃旧正文。
+
+### 4. 校验与错误
+
+| 条件 | 结果 |
+| --- | --- |
+| 登记目录没有 `.git` 入口 | 返回空列表 |
+| Git 无法启动或执行查询 | `git-unavailable` 或 `worktree-list-failed` |
+| 目标不在最新列表或校验失败 | `worktree-unavailable`，保留当前详情 |
+| 目标 watcher 无法启动 | `project-watcher-unavailable`，保留当前 watcher |
+
+### 5. 场景示例
+
+- 项目含多个工作树时，标签页以详情中的活动路径标记选中项。
+- 切换工作树后，侧栏项目数、登记路径和项目 ID 保持原值。旧 watcher 的迟到事件被丢弃。
+
+### 6. 验证
+
+- 用带空格和中文的路径、分支、游离 HEAD 及失效项验证列表解析。
+- 在不同目录放入相同路径的任务文档，断言两次切换读到各自内容，且注册表字节与监听器数量一致。
+- 发送旧 watcher 的文件和失效事件，断言仅当前 watcher 引发重索引。
+
+### 7. 调用示例
+
+```tsx
+// 错误：将目标目录作为项目重新登记。
+registerProjects([{ path: worktree.path }]);
+// 正确：保持项目 ID，在当前项目中切换目录。
+openProjectWorktree(projectId, worktree.id);
 ```

@@ -5,6 +5,7 @@ mod paths;
 mod reader;
 mod scanner;
 mod validator;
+mod worktrees;
 
 pub use indexer::TrellisIndexer;
 pub use paths::{
@@ -17,3 +18,4 @@ pub use reader::{
 };
 pub use scanner::{ProjectScanDiscovery, ProjectScanner};
 pub use validator::{ProjectValidationResult, ProjectValidator, ValidatedTrellisProject};
+pub(crate) use worktrees::discover_worktrees;

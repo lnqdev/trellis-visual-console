@@ -15,8 +15,8 @@ use time::format_description::well_known::Rfc3339;
 use trellis_core::contracts::{
     CommandError, DirectoryPickerResponse, OpenProjectPathResponse, ProjectActionResponse,
     ProjectDetailResponse, ProjectDocumentResponse, ProjectListResponse, ProjectRegisterInput,
-    ProjectRegisterResponse, ProjectRemoveResponse, ProjectScanResponse, TaskCenterResponse,
-    TaskDetailResponse,
+    ProjectRegisterResponse, ProjectRemoveResponse, ProjectScanResponse, ProjectWorktree,
+    TaskCenterResponse, TaskDetailResponse,
 };
 
 use crate::AppState;
@@ -113,6 +113,27 @@ pub async fn get_project(
 ) -> Result<ProjectDetailResponse, CommandError> {
     let core = state.core()?;
     run_core(move || core.get_project(&project_id)).await
+}
+
+/// 查找同仓库中可浏览的 Trellis 工作树。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn list_project_worktrees(
+    project_id: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<ProjectWorktree>, CommandError> {
+    let core = state.core()?;
+    run_core(move || core.list_project_worktrees(&project_id)).await
+}
+
+/// 打开并读取目标工作树的最新项目快照。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn open_project_worktree(
+    project_id: String,
+    worktree_id: String,
+    state: State<'_, AppState>,
+) -> Result<ProjectDetailResponse, CommandError> {
+    let core = state.core()?;
+    run_core(move || core.open_project_worktree(&project_id, &worktree_id)).await
 }
 
 /// 扫描目录并返回不落盘的 Trellis 项目候选。

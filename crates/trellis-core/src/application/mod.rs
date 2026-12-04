@@ -12,12 +12,12 @@ use catalog::{ProjectCatalog, ProjectCatalogData, ProjectCatalogError, ProjectRe
 use crate::contracts::{
     CommandError, ProjectActionResponse, ProjectDetailResponse, ProjectListItem,
     ProjectListResponse, ProjectRegisterInput, ProjectRegisterResponse, ProjectRemoveResponse,
-    ProjectRuntimeWatchMode, ProjectScanResponse, TaskCenterItem, TaskCenterResponse,
-    TaskCollection, TaskDetailResponse,
+    ProjectRuntimeWatchMode, ProjectScanResponse, ProjectWorktree, TaskCenterItem,
+    TaskCenterResponse, TaskCollection, TaskDetailResponse,
 };
 use crate::projects::{
-    ProjectReadError, UnsafeProjectPathError, read_project_markdown, read_project_task_detail,
-    read_project_task_document,
+    ProjectReadError, UnsafeProjectPathError, discover_worktrees, read_project_markdown,
+    read_project_task_detail, read_project_task_document,
 };
 use crate::realtime::{
     EventSink, NoopEventSink, ProjectFileWatcherFactory, ProjectRealtimeError,
@@ -103,6 +103,48 @@ impl ApplicationService {
     /// 返回单个项目的注册项、运行时状态和最后快照。
     pub fn get_project(&self, project_id: &str) -> Result<ProjectDetailResponse, CommandError> {
         let data = self.require_project_data(project_id)?;
+        self.create_project_detail(data)
+    }
+
+    /// 列出同仓库中可浏览的目录，使用登记路径作为稳定的 Git 入口。
+    pub fn list_project_worktrees(
+        &self,
+        project_id: &str,
+    ) -> Result<Vec<ProjectWorktree>, CommandError> {
+        let project = self
+            .catalog
+            .registered_project(project_id)?
+            .ok_or_else(project_not_found)?;
+        let worktrees = discover_worktrees(Path::new(&project.path))?;
+        if worktrees.is_empty() {
+            let data = self.require_project_data(project_id)?;
+            if data.project.path != project.path {
+                // 项目可能登记自已移除的链接工作树，当前检出目录仍能定位 Git 仓库。
+                return discover_worktrees(Path::new(&data.project.path));
+            }
+        }
+        Ok(worktrees)
+    }
+
+    /// 在原项目下切换工作树，并沿用项目的焦点与正文资格。
+    pub fn open_project_worktree(
+        &self,
+        project_id: &str,
+        worktree_id: &str,
+    ) -> Result<ProjectDetailResponse, CommandError> {
+        // 切换时重新查询 Git，避免使用过期条目或客户端传入的任意目录。
+        let worktree = self
+            .list_project_worktrees(project_id)?
+            .into_iter()
+            .find(|worktree| worktree.id == worktree_id)
+            .ok_or_else(worktree_unavailable)?;
+        self.realtime
+            .switch_worktree(project_id, Path::new(&worktree.path))?;
+        let data = self.require_project_data(project_id)?;
+        if data.project.state == ProjectDisplayState::History {
+            self.lock_content_authorizations()?
+                .insert(project_id.to_owned());
+        }
         self.create_project_detail(data)
     }
 
@@ -396,6 +438,7 @@ impl From<ProjectRealtimeError> for CommandError {
             ProjectRealtimeError::WatcherUnavailable => {
                 Self::new("project-watcher-unavailable", "项目文件监听器不可用")
             }
+            ProjectRealtimeError::WorktreeUnavailable => worktree_unavailable(),
             ProjectRealtimeError::StateUnavailable => Self::new(
                 "application-state-unavailable",
                 "应用运行状态不可用，请重启客户端",
@@ -486,4 +529,12 @@ fn contains_spec_file(nodes: &[SpecTreeNode], source_path: &str) -> bool {
 
 fn project_not_found() -> CommandError {
     CommandError::new("resource-not-found", "未找到指定项目")
+}
+
+/// 提示用户重新加载工作树列表。
+fn worktree_unavailable() -> CommandError {
+    CommandError::new(
+        "worktree-unavailable",
+        "目标 Worktree 已不可用，请重新读取列表",
+    )
 }

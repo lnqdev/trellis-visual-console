@@ -20,6 +20,7 @@ import { SpecBrowser } from "./components/SpecBrowser";
 import { TaskBrowser } from "./components/TaskBrowser";
 import { TaskCenter } from "./components/TaskCenter";
 import { WorkflowPanel } from "./components/WorkflowPanel";
+import { WorktreeTabs } from "./components/WorktreeTabs";
 import { isMacOSDesktopRuntime } from "./api-client";
 import { useApplicationUpdater } from "./hooks/useApplicationUpdater";
 import { useProjectConsole, type ProjectView } from "./hooks/useProjectConsole";
@@ -173,41 +174,53 @@ function ProjectWorkspace({ detail, consoleState }: ProjectWorkspaceProps) {
         onOpenProject={() => void consoleState.openSelectedPath()}
       />
 
-      {detail.project.state === "history" ? (
-        <div className="snapshot-banner">
-          当前内容来自最后快照，只有显式刷新或加入焦点时才访问源项目。
-        </div>
-      ) : detail.runtime.watchMode === "polling" ? (
-        <div className="snapshot-banner snapshot-banner--warning">
-          原生文件事件不可用，当前使用低频轮询，更新可能存在延迟。
-        </div>
-      ) : null}
+      <WorktreeTabs
+        key={detail.project.id}
+        projectId={detail.project.id}
+        activePath={detail.project.path}
+        panelId="worktree-content"
+        busyAction={consoleState.busyAction}
+        refreshGeneration={consoleState.worktreeListGeneration}
+        onSwitch={(worktreeId) => void consoleState.switchWorktree(worktreeId)}
+      >
+        {detail.project.state === "history" ? (
+          <div className="snapshot-banner">
+            {detail.contentReadable
+              ? "当前显示最近读取的内容，可刷新以重新索引。"
+              : "当前内容来自最后快照，刷新或加入焦点后可读取正文。"}
+          </div>
+        ) : detail.runtime.watchMode === "polling" ? (
+          <div className="snapshot-banner snapshot-banner--warning">
+            原生文件事件不可用，当前使用低频轮询，更新可能存在延迟。
+          </div>
+        ) : null}
 
-      <nav className="view-tabs" aria-label="项目内容视图">
-        {PROJECT_VIEWS.map((item) => {
-          const Icon = item.icon;
-          const diagnosticCount = detail.snapshot?.diagnostics.length ?? 0;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              className={consoleState.view === item.id ? "active" : ""}
-              aria-current={consoleState.view === item.id ? "page" : undefined}
-              onClick={() => consoleState.selectView(item.id)}
-            >
-              <Icon size={15} aria-hidden="true" />
-              {item.label}
-              {item.id === "diagnostics" && diagnosticCount > 0 ? (
-                <span className="count-badge">{diagnosticCount}</span>
-              ) : null}
-            </button>
-          );
-        })}
-      </nav>
+        <nav className="view-tabs" aria-label="项目内容视图">
+          {PROJECT_VIEWS.map((item) => {
+            const Icon = item.icon;
+            const diagnosticCount = detail.snapshot?.diagnostics.length ?? 0;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={consoleState.view === item.id ? "active" : ""}
+                aria-current={consoleState.view === item.id ? "page" : undefined}
+                onClick={() => consoleState.selectView(item.id)}
+              >
+                <Icon size={15} aria-hidden="true" />
+                {item.label}
+                {item.id === "diagnostics" && diagnosticCount > 0 ? (
+                  <span className="count-badge">{diagnosticCount}</span>
+                ) : null}
+              </button>
+            );
+          })}
+        </nav>
 
-      <div className="view-content">
-        {renderProjectView(detail, consoleState)}
-      </div>
+        <div className="view-content" key={detail.project.path}>
+          {renderProjectView(detail, consoleState)}
+        </div>
+      </WorktreeTabs>
     </div>
   );
 }
