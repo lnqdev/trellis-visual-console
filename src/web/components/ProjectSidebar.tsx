@@ -15,8 +15,9 @@ import {
   RotateCcw,
   Trash2,
 } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { ProjectListItem } from "../../shared/api";
-import { formatDateTime, formatWatchMode } from "../formatters";
+import { formatDateTime, formatProjectState, formatWatchMode } from "../formatters";
 import type { ApplicationUpdaterController } from "../hooks/useApplicationUpdater";
 import type { AsyncState, ConsoleMode, EventStreamState } from "../hooks/useProjectConsole";
 
@@ -53,12 +54,36 @@ export function ProjectSidebar({
   onCollapseSidebar,
 }: ProjectSidebarProps) {
   const data = projects.data ?? [];
+  const [filter, setFilter] = useState("");
+  const [selectorOpen, setSelectorOpen] = useState(false);
+  const normalizedFilter = filter.trim().toLocaleLowerCase("zh-CN");
+  const matches = (item: ProjectListItem) =>
+    `${item.project.label}\n${item.project.path}`.toLocaleLowerCase("zh-CN").includes(normalizedFilter);
   const focus = data.filter((item) => item.project.state === "focus");
   const history = data.filter((item) => item.project.state === "history");
   const unavailable = data.filter((item) => item.project.state === "unavailable");
+  const filteredProjects = normalizedFilter === "" ? [] : data.filter(matches);
   const activeProjectId = mode === "project" ? selectedProjectId : null;
   const { phase } = updater.state;
   const isCheckBusy = phase === "checking" || phase === "downloading";
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.repeat ||
+        (!event.metaKey && !event.ctrlKey) ||
+        event.altKey ||
+        event.key.toLowerCase() !== "k" ||
+        (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable='true']") !== null)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setSelectorOpen(true);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   return (
     <aside className="project-sidebar" aria-label="项目导航">
@@ -134,6 +159,18 @@ export function ProjectSidebar({
         添加项目
       </button>
 
+      <label className="project-filter">
+        <span className="visually-hidden">按项目名称或路径筛选</span>
+        <input
+          type="search"
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+          placeholder="筛选项目名称或路径…"
+          aria-keyshortcuts="Control+K Meta+K"
+        />
+        <kbd>⌘ / Ctrl K</kbd>
+      </label>
+
       <nav className="project-groups">
         {projects.loading && data.length === 0 ? (
           <div className="sidebar-state">正在读取项目列表…</div>
@@ -146,35 +183,48 @@ export function ProjectSidebar({
             </button>
           </div>
         ) : (
-          <>
+          normalizedFilter !== "" ? (
             <ProjectGroup
-              title="焦点项目"
+              title="筛选结果"
               icon={<Layers3 size={15} aria-hidden="true" />}
-              projects={focus}
+              projects={filteredProjects}
               selectedProjectId={activeProjectId}
               busyAction={busyAction}
+              filtered
               onSelect={onSelectProject}
               onRemove={onRemoveProject}
             />
-            <ProjectGroup
-              title="历史项目"
-              icon={<FolderClock size={15} aria-hidden="true" />}
-              projects={history}
-              selectedProjectId={activeProjectId}
-              busyAction={busyAction}
-              onSelect={onSelectProject}
-              onRemove={onRemoveProject}
-            />
-            <ProjectGroup
-              title="不可用"
-              icon={<CircleOff size={15} aria-hidden="true" />}
-              projects={unavailable}
-              selectedProjectId={activeProjectId}
-              busyAction={busyAction}
-              onSelect={onSelectProject}
-              onRemove={onRemoveProject}
-            />
-          </>
+          ) : (
+            <>
+              <ProjectGroup
+                title="焦点项目"
+                icon={<Layers3 size={15} aria-hidden="true" />}
+                projects={focus}
+                selectedProjectId={activeProjectId}
+                busyAction={busyAction}
+                onSelect={onSelectProject}
+                onRemove={onRemoveProject}
+              />
+              <ProjectGroup
+                title="历史项目"
+                icon={<FolderClock size={15} aria-hidden="true" />}
+                projects={history}
+                selectedProjectId={activeProjectId}
+                busyAction={busyAction}
+                onSelect={onSelectProject}
+                onRemove={onRemoveProject}
+              />
+              <ProjectGroup
+                title="不可用"
+                icon={<CircleOff size={15} aria-hidden="true" />}
+                projects={unavailable}
+                selectedProjectId={activeProjectId}
+                busyAction={busyAction}
+                onSelect={onSelectProject}
+                onRemove={onRemoveProject}
+              />
+            </>
+          )
         )}
       </nav>
 
@@ -198,6 +248,18 @@ export function ProjectSidebar({
           {phase === "checking" ? "正在检查…" : "检查更新"}
         </button>
       </footer>
+      {selectorOpen ? (
+        <ProjectSelector
+          projects={data}
+          selectedProjectId={activeProjectId}
+          busyAction={busyAction}
+          onClose={() => setSelectorOpen(false)}
+          onSelect={(projectId) => {
+            onSelectProject(projectId);
+            setSelectorOpen(false);
+          }}
+        />
+      ) : null}
     </aside>
   );
 }
@@ -208,6 +270,7 @@ interface ProjectGroupProps {
   projects: ProjectListItem[];
   selectedProjectId: string | null;
   busyAction: string | null;
+  filtered?: boolean;
   onSelect: (projectId: string) => void;
   onRemove: (projectId: string) => void;
 }
@@ -219,11 +282,12 @@ function ProjectGroup({
   projects,
   selectedProjectId,
   busyAction,
+  filtered = false,
   onSelect,
   onRemove,
 }: ProjectGroupProps) {
   return (
-    <section className="project-group">
+    <section className={`project-group${filtered ? " project-group--filtered" : ""}`}>
       <header>
         {icon}
         <span>{title}</span>
@@ -248,7 +312,9 @@ function ProjectGroup({
                   <span className={`status-dot status-dot--${item.project.state}`} aria-hidden="true" />
                   <span className="project-item-copy">
                     <strong>{item.project.label}</strong>
-                    <small>{formatWatchMode(item.runtime.watchMode)} · {formatDateTime(item.project.lastIndexedAt)}</small>
+                  <small>{filtered
+                    ? `${formatProjectState(item.project.state)} · ${item.project.path}`
+                    : `${formatWatchMode(item.runtime.watchMode)} · ${formatDateTime(item.project.lastIndexedAt)}`}</small>
                   </span>
                   {item.diagnosticCount > 0 ? <span className="count-badge">{item.diagnosticCount}</span> : null}
                 </button>
@@ -272,5 +338,67 @@ function ProjectGroup({
         </div>
       )}
     </section>
+  );
+}
+
+interface ProjectSelectorProps {
+  projects: ProjectListItem[];
+  selectedProjectId: string | null;
+  busyAction: string | null;
+  onClose: () => void;
+  onSelect: (projectId: string) => void;
+}
+
+/** 通过现有项目选择回调切换项目，不写入登记或项目内容。 */
+function ProjectSelector({ projects, selectedProjectId, busyAction, onClose, onSelect }: ProjectSelectorProps) {
+  const [query, setQuery] = useState("");
+  const normalizedQuery = query.trim().toLocaleLowerCase("zh-CN");
+  const matches = projects.filter((item) =>
+    `${item.project.label}\n${item.project.path}`.toLocaleLowerCase("zh-CN").includes(normalizedQuery),
+  );
+
+  return (
+    <div className="project-selector-backdrop" role="presentation" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) onClose();
+    }}>
+      <section
+        className="project-selector"
+        role="dialog"
+        aria-modal="true"
+        aria-label="选择项目"
+        onKeyDown={(event) => {
+          if (event.key === "Escape") onClose();
+        }}
+      >
+        <input
+          type="search"
+          autoFocus
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="搜索项目名称或路径…"
+          aria-label="搜索项目名称或路径"
+        />
+        <div className="project-selector-list" role="listbox" aria-label="项目">
+          {matches.map((item) => (
+            <button
+              key={item.project.id}
+              type="button"
+              role="option"
+              aria-selected={item.project.id === selectedProjectId}
+              disabled={busyAction !== null}
+              onClick={() => onSelect(item.project.id)}
+            >
+              <span className={`status-dot status-dot--${item.project.state}`} aria-hidden="true" />
+              <span>
+                <strong>{item.project.label}</strong>
+                <small>{formatProjectState(item.project.state)} · {item.project.path}</small>
+              </span>
+            </button>
+          ))}
+          {matches.length === 0 ? <p>没有匹配的项目</p> : null}
+        </div>
+        <footer><kbd>Esc</kbd> 关闭</footer>
+      </section>
+    </div>
   );
 }
