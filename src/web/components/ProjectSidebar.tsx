@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Trash2,
 } from "lucide-react";
+import { createPortal } from "react-dom";
 import { useEffect, useState } from "react";
 import type { ProjectListItem } from "../../shared/api";
 import { formatDateTime, formatProjectState, formatWatchMode } from "../formatters";
@@ -86,7 +87,8 @@ export function ProjectSidebar({
   }, []);
 
   return (
-    <aside className="project-sidebar" aria-label="项目导航">
+    <>
+      <aside className="project-sidebar" aria-label="项目导航">
       <div className="brand-row">
         <div className="brand-icon" aria-hidden="true">
           T
@@ -166,7 +168,6 @@ export function ProjectSidebar({
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
           placeholder="筛选项目名称或路径…"
-          aria-keyshortcuts="Control+K Meta+K"
         />
         <kbd>⌘ / Ctrl K</kbd>
       </label>
@@ -248,7 +249,8 @@ export function ProjectSidebar({
           {phase === "checking" ? "正在检查…" : "检查更新"}
         </button>
       </footer>
-      {selectorOpen ? (
+      </aside>
+      {selectorOpen ? createPortal(
         <ProjectSelector
           projects={data}
           selectedProjectId={activeProjectId}
@@ -258,9 +260,10 @@ export function ProjectSidebar({
             onSelectProject(projectId);
             setSelectorOpen(false);
           }}
-        />
+        />,
+        document.body,
       ) : null}
-    </aside>
+    </>
   );
 }
 
